@@ -3,6 +3,8 @@
 .dev.vars*
 !.dev.vars.example
 .prod.vars*
+.infisical.json
+.infisical.yaml
 *.log
 .DS_Store
 .cache/

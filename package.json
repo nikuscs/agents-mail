@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "turbo run dev --log-prefix=none",
+    "dev": "bun scripts/utils-secrets.ts dev -- turbo run dev --env-mode=loose --log-prefix=none",
     "postinstall": "test ! -f .agents/sync.ts || bun run agents:sync",
     "check": "bun run typecheck && bun run lint && bun run lint:dead && bun run test",
     "typecheck": "turbo run typecheck",
@@ -19,7 +19,8 @@
     "lint:dead": "fallow dead-code",
     "lint:cycles": "fallow architecture --cycles --fail-on-issues",
     "agents:sync": "bun .agents/sync.ts",
-    "deploy": "bun scripts/worker-deploy.ts",
+    "deploy": "bun scripts/utils-secrets.ts prod -- bun scripts/worker-deploy.ts",
+    "deploy:dry-run": "bun scripts/utils-secrets.ts prod -- bun scripts/worker-deploy.ts --dry-run",
     "release": "bun scripts/utils-release.ts",
     "release:dry-run": "bun scripts/utils-release.ts --dry-run",
     "release:minor": "bun scripts/utils-release.ts minor",

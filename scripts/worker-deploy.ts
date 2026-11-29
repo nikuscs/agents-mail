@@ -15,6 +15,11 @@ const CATCH_ALL = JSON.stringify([{ type: "worker", value: [NAME] }]);
 const SENDER = /^(?:[^"<>\r\n]*<[^\s"<>@]+@[^\s"<>@]+\.[^\s"<>@]+>|[^\s"<>@]+@[^\s"<>@]+\.[^\s"<>@]+)$/;
 const SAFE_VALUE = /^[^\s"'\\]*$/;
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const KEYS = ["AGENTS_MAIL_TOKEN", "AGENTS_MAIL_READ_TOKEN", "AGENTS_MAIL_FROM", "AGENTS_MAIL_JEV", "AGENTS_MAIL_JEV_KEY"];
+const INFISICAL = process.env.AGENTS_MAIL_SECRETS === "infisical";
+const DRY_RUN = process.argv.includes("--dry-run");
+const SOURCE = INFISICAL ? "Infisical prod" : "apps/worker/.prod.vars";
+const TOKEN_COMMAND = INFISICAL ? "infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent" : "sed -n 's/^AGENTS_MAIL_TOKEN=//p' apps/worker/.prod.vars";
 
 const skipped: string[] = [];
 
@@ -87,9 +92,16 @@ async function configure() {
 }
 
 async function secrets() {
-  if (!(await Bun.file(SECRETS).exists())) {
+  if (!INFISICAL && !(await Bun.file(SECRETS).exists())) {
+    if (DRY_RUN) {
+      stop("apps/worker/.prod.vars does not exist yet. Run `bun run deploy` without --dry-run to create it.");
+    }
+
     await configure();
   }
+
+  const loaded = INFISICAL ? process.env : parseEnv(await Bun.file(SECRETS).text());
+  const values = Object.fromEntries(KEYS.map((name) => [name, loaded[name] ?? ""]));
 
   const {
     AGENTS_MAIL_TOKEN: token = "",
@@ -97,24 +109,45 @@ async function secrets() {
     AGENTS_MAIL_FROM: from = "",
     AGENTS_MAIL_JEV: jev = "",
     AGENTS_MAIL_JEV_KEY: key = "",
-  } = parseEnv(await Bun.file(SECRETS).text());
+  } = values;
 
   const address = /<([^<>]+)>\s*$/.exec(from)?.[1] ?? from;
   const domain = address.split("@").at(-1)?.replace(/\.$/, "").toLowerCase();
 
   if (token.length < 32 || (read && read.length < 32) || !SENDER.test(from) || !domain || !DOMAIN.test(domain)) {
-    stop("apps/worker/.prod.vars needs AGENTS_MAIL_TOKEN (32+ chars), AGENTS_MAIL_FROM and an empty or 32+ char AGENTS_MAIL_READ_TOKEN. Delete the file and rerun to recreate it.");
+    stop(`${SOURCE} needs AGENTS_MAIL_TOKEN (32+ chars), AGENTS_MAIL_FROM and an empty or 32+ char AGENTS_MAIL_READ_TOKEN.${INFISICAL ? "" : " Delete the file and rerun to recreate it."}`);
   }
 
   if (read === token) {
-    stop("AGENTS_MAIL_READ_TOKEN must differ from AGENTS_MAIL_TOKEN in apps/worker/.prod.vars.");
+    stop(`AGENTS_MAIL_READ_TOKEN must differ from AGENTS_MAIL_TOKEN in ${SOURCE}.`);
   }
 
   if (jev === "true" && !key) {
-    stop("AGENTS_MAIL_JEV is true but AGENTS_MAIL_JEV_KEY is empty in apps/worker/.prod.vars.");
+    stop(`AGENTS_MAIL_JEV is true but AGENTS_MAIL_JEV_KEY is empty in ${SOURCE}.`);
   }
 
-  return { domain };
+  return { domain, values };
+}
+
+async function preview(values: Record<string, string>) {
+  step(`Dry run: Worker secrets from ${SOURCE}`);
+
+  const live = await $`bunx cf workers secrets list --script-name ${NAME}`.nothrow().quiet().json().catch(() => undefined);
+  const names: string[] = Array.isArray(live) ? live.map((item) => item.name) : stop("Could not list the live Worker secrets. Log in with `bunx cf auth login` and rerun.");
+
+  for (const name of KEYS) {
+    const state = names.includes(name) ? "replaces the live secret" : "adds a new secret";
+
+    console.log(`  ${name}: ${values[name] ? "set" : "empty"}, ${state}`);
+  }
+
+  const kept = names.filter((name) => !KEYS.includes(name));
+
+  if (kept.length > 0) {
+    console.log(`  Kept as they are: ${kept.join(", ")}`);
+  }
+
+  console.log("\nDry run: nothing was changed.");
 }
 
 async function zone(domain: string): Promise<string> {
@@ -146,7 +179,7 @@ async function bucket() {
   }
 }
 
-async function deploy(): Promise<string> {
+async function deploy(values: Record<string, string>): Promise<string> {
   step(`Worker ${NAME}`);
 
   const { uuid } = await $`bunx wrangler d1 info ${DATABASE} --json`.quiet().json();
@@ -160,7 +193,7 @@ async function deploy(): Promise<string> {
     d1_databases: [{ ...binding, database_id: uuid, migrations_dir: join(APP, binding.migrations_dir) }],
   }));
 
-  const output = await $`bunx wrangler deploy --config ${DEPLOY_CONFIG} --secrets-file ${SECRETS}`.text().finally(async () => rm(DEPLOY_CONFIG, { force: true }));
+  const output = await $`bunx wrangler deploy --config ${DEPLOY_CONFIG} --secrets-file /dev/stdin < ${new Response(JSON.stringify(values))}`.text().finally(async () => rm(DEPLOY_CONFIG, { force: true }));
 
   console.log(output.trim());
 
@@ -218,15 +251,20 @@ async function catchall(domain: string, id: string) {
   }
 }
 
+if (DRY_RUN) {
+  await preview((await secrets()).values);
+  process.exit(0);
+}
+
 await login();
 
-const { domain } = await secrets();
+const { domain, values } = await secrets();
 const id = await zone(domain);
 
 await database();
 await bucket();
 
-const url = await deploy();
+const url = await deploy(values);
 
 await sending(domain, id);
 await routing(domain, id);
@@ -242,10 +280,10 @@ console.log(`
 
 Connect your agent (run from the repo root):
 
-  claude mcp add --transport http agents-mail ${url}/mcp --header "Authorization: Bearer $(sed -n 's/^AGENTS_MAIL_TOKEN=//p' apps/worker/.prod.vars)"
+  claude mcp add --transport http agents-mail ${url}/mcp --header "Authorization: Bearer $(${TOKEN_COMMAND})"
 
 Or use it with curl and the agents-mail skill:
 
   export AGENTS_MAIL_URL=${url}
-  export AGENTS_MAIL_TOKEN="$(sed -n 's/^AGENTS_MAIL_TOKEN=//p' apps/worker/.prod.vars)"
+  export AGENTS_MAIL_TOKEN="$(${TOKEN_COMMAND})"
 `);

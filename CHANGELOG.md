@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optional Infisical secrets: once the repo is linked (`infisical init`), `bun run dev` reads Infisical `dev` and `bun run deploy` uploads the Worker secrets from Infisical `prod`; unlinked repos keep `.dev.vars` and `.prod.vars`.
+- `bun run deploy:dry-run` lists each Worker secret it would upload, set or empty, and whether it replaces a live one, without changing anything.
+
 ## 0.0.2 - 2026-10-27
 
 - Code restructured to the `oxlint-plugin-arch` 0.12 architecture rules; the Worker, MCP tools and deploy behave the same.

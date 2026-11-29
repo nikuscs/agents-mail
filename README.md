@@ -93,6 +93,17 @@ export AGENTS_MAIL_TOKEN="$(sed -n 's/^AGENTS_MAIL_READ_TOKEN=//p' apps/worker/.
 - The file copy of each token is only in that `.prod.vars` (the Worker and connected clients hold their own). For agents on another machine, move just the token value through a channel meant for secrets (`scp` over SSH, a password manager), never chat, commits or shared folders.
 - Keep values as unquoted hex so these commands work. The deploy refuses tokens under 32 characters or two identical tokens.
 
+**Infisical (optional).** To keep the keys in [Infisical](https://infisical.com) instead of `.prod.vars`, create a project with `dev` and `prod` environments, add the keys above to each (leave out empty ones), log in and link the repo from its root:
+
+```bash
+infisical login
+infisical init --project-id <your-project-id>   # writes .infisical.yaml (gitignored); INFISICAL_PROJECT_ID works too
+bun run deploy:dry-run                          # lists each Worker secret from prod, set or empty, without changing anything
+bun run deploy                                  # uploads the Worker secrets from prod
+```
+
+While the repo is linked, `bun run dev` reads `dev` and `bun run deploy` reads `prod` through `scripts/utils-secrets.ts`, and `.dev.vars` and `.prod.vars` are not used. Change a key in Infisical and deploy again. To get the token for clients, use `infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent` in place of the `sed` lines.
+
 Plain settings live under `vars` in `apps/worker/wrangler.jsonc`; edit and deploy again.
 
 | Var | Default | What it does |
@@ -178,7 +189,7 @@ JEV runs after the email is saved, so a JEV failure never loses mail. It reads e
 ## 🧪 Development
 
 ```bash
-cp apps/worker/.dev.vars.example apps/worker/.dev.vars
+cp apps/worker/.dev.vars.example apps/worker/.dev.vars   # skip when the repo is linked to Infisical
 bun run dev          # local Worker with local D1 and R2
 bun run check        # the full gate: typecheck, lint, lint:dead and test
 bun run typecheck    # types

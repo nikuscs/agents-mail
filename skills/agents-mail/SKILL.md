@@ -117,6 +117,8 @@ bun run deploy
 
 Keep token values as unquoted hex so these commands work; the deploy only checks that each is at least 32 characters and that the two differ.
 
+**Repo linked to Infisical** (`.infisical.yaml` or `.infisical.json` in the repo root, or `INFISICAL_PROJECT_ID` set): the keys live in the Infisical project instead of `.prod.vars`, and `bun run deploy` uploads them from its `prod` environment. Read the token with `infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent` in place of each `sed -n` command, inside `$(...)` so it never prints. Change or rotate a key in Infisical (a new token: `openssl rand -hex 32`), then `bun run deploy`. `bun run deploy:dry-run` lists the secret names it would upload without changing anything.
+
 ## Set up for a user
 
 Ask which domain to use and warn that Email Routing replaces its MX records, so any other mail provider on that domain stops receiving. The domain after `@` in the sender must itself be a zone in the user's Cloudflare account; a subdomain inside another zone is not found. Then run in a terminal the user can answer:

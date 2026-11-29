@@ -19,7 +19,7 @@
     },
     "apps/worker": {
       "name": "agents-mail",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "dependencies": {
         "@hono/mcp": "^0.3.2",
         "@modelcontextprotocol/sdk": "^1.31.0",
