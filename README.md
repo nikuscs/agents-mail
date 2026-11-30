@@ -87,7 +87,7 @@ While the repo is linked, `bun run dev` reads `dev` and `bun run deploy` reads `
 | Key | What it is |
 | --- | --- |
 | `AGENTS_MAIL_TOKEN` | Bearer token for REST and MCP, generated for you (64 hex characters) |
-| `AGENTS_MAIL_READ_TOKEN` | Optional token that can only list, read, wait and download. Empty turns it off; otherwise 32+ characters, different from `AGENTS_MAIL_TOKEN` |
+| `AGENTS_MAIL_READ_TOKEN` | Optional token that can only list, read, wait and download. Empty turns it off; otherwise 32+ characters, different from `AGENTS_MAIL_TOKEN`. Deployed Workers only: local `bun run dev` does not load it |
 | `AGENTS_MAIL_FROM` | Default sender; everything you send uses this domain |
 | `AGENTS_MAIL_JEV` | `true` to label mail with TypeSafe JEV |
 | `AGENTS_MAIL_JEV_KEY` | Your TypeSafe API key, when JEV is on |

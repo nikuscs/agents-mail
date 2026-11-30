@@ -210,7 +210,12 @@ async function deploy(values: Record<string, string>): Promise<string> {
   console.log(output.trim());
 
   if (!(OPTIONAL in values) && (await liveSecrets()).includes(OPTIONAL)) {
-    await $`bunx cf workers secrets delete ${OPTIONAL} --script-name ${NAME}`.quiet();
+    await $`bunx cf workers secrets delete ${OPTIONAL} --script-name ${NAME} --force`.quiet();
+
+    if ((await liveSecrets()).includes(OPTIONAL)) {
+      stop(`Could not delete the live ${OPTIONAL}. Delete it with \`bunx cf workers secrets delete ${OPTIONAL} --script-name ${NAME} --force\`.`);
+    }
+
     console.log(`Deleted the live ${OPTIONAL}: it is empty in ${SOURCE}.`);
   }
 
