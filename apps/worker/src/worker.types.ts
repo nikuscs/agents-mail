@@ -170,7 +170,7 @@ export interface WorkerDeps {
 }
 
 export interface WorkerAppEnv {
-  Bindings: Env;
+  Bindings: Env & { AGENTS_MAIL_READ_TOKEN?: string };
   Variables: { scope: WorkerScope };
 }
 

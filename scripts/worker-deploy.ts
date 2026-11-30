@@ -16,6 +16,8 @@ const SENDER = /^(?:[^"<>\r\n]*<[^\s"<>@]+@[^\s"<>@]+\.[^\s"<>@]+>|[^\s"<>@]+@[^
 const SAFE_VALUE = /^[^\s"'\\]*$/;
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const KEYS = ["AGENTS_MAIL_TOKEN", "AGENTS_MAIL_READ_TOKEN", "AGENTS_MAIL_FROM", "AGENTS_MAIL_JEV", "AGENTS_MAIL_JEV_KEY"];
+// Optional: pushed only when it has a value, and removed from the Worker when it has none.
+const OPTIONAL = "AGENTS_MAIL_READ_TOKEN";
 const INFISICAL = process.env.AGENTS_MAIL_SECRETS === "infisical";
 const DRY_RUN = process.argv.includes("--dry-run");
 const SOURCE = INFISICAL ? "Infisical prod" : "apps/worker/.prod.vars";
@@ -126,16 +128,26 @@ async function secrets() {
     stop(`AGENTS_MAIL_JEV is true but AGENTS_MAIL_JEV_KEY is empty in ${SOURCE}.`);
   }
 
-  return { domain, values };
+  return { domain, values: Object.fromEntries(Object.entries(values).filter(([name, value]) => name !== OPTIONAL || value)) };
+}
+
+async function liveSecrets(): Promise<string[]> {
+  const live = await $`bunx cf workers secrets list --script-name ${NAME}`.nothrow().quiet().json().catch(() => undefined);
+
+  return Array.isArray(live) ? live.map((item) => item.name) : stop("Could not list the live Worker secrets. Log in with `bunx cf auth login` and rerun.");
 }
 
 async function preview(values: Record<string, string>) {
   step(`Dry run: Worker secrets from ${SOURCE}`);
 
-  const live = await $`bunx cf workers secrets list --script-name ${NAME}`.nothrow().quiet().json().catch(() => undefined);
-  const names: string[] = Array.isArray(live) ? live.map((item) => item.name) : stop("Could not list the live Worker secrets. Log in with `bunx cf auth login` and rerun.");
+  const names = await liveSecrets();
 
   for (const name of KEYS) {
+    if (!(name in values)) {
+      console.log(`  ${name}: empty, ${names.includes(name) ? "deletes the live secret" : "not pushed"}`);
+      continue;
+    }
+
     const state = names.includes(name) ? "replaces the live secret" : "adds a new secret";
 
     console.log(`  ${name}: ${values[name] ? "set" : "empty"}, ${state}`);
@@ -196,6 +208,11 @@ async function deploy(values: Record<string, string>): Promise<string> {
   const output = await $`bunx wrangler deploy --config ${DEPLOY_CONFIG} --secrets-file /dev/stdin < ${new Response(JSON.stringify(values))}`.text().finally(async () => rm(DEPLOY_CONFIG, { force: true }));
 
   console.log(output.trim());
+
+  if (!(OPTIONAL in values) && (await liveSecrets()).includes(OPTIONAL)) {
+    await $`bunx cf workers secrets delete ${OPTIONAL} --script-name ${NAME}`.quiet();
+    console.log(`Deleted the live ${OPTIONAL}: it is empty in ${SOURCE}.`);
+  }
 
   return /https:\/\/[\w.-]+\.workers\.dev/.exec(output)?.[0] ?? `https://${NAME}.<your-subdomain>.workers.dev`;
 }

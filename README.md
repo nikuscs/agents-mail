@@ -60,14 +60,29 @@ The deploy ends by printing this command with your URL filled in:
 
 ```bash
 claude mcp add --transport http agents-mail https://agents-mail-worker.<your-subdomain>.workers.dev/mcp \
-  --header "Authorization: Bearer $(sed -n 's/^AGENTS_MAIL_TOKEN=//p' apps/worker/.prod.vars)"
+  --header "Authorization: Bearer $(infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent)"
 ```
+
+Without Infisical, the command reads the token with `sed -n 's/^AGENTS_MAIL_TOKEN=//p' apps/worker/.prod.vars` instead.
 
 Done: mail to any address on your domain now reaches your agent. No MCP client? The deploy also prints two `export` lines for plain `curl`; see [For AI agents](#-for-ai-agents).
 
 ### 🔑 Keys and settings
 
-Your settings live in `apps/worker/.prod.vars` (gitignored, mode 600), and every deploy uploads them as encrypted Worker secrets. To change one, edit the file and run `bun run deploy` again: settings and the Worker code are uploaded every time, while a D1 database, R2 bucket and email routing that already exist are not recreated. Delete the file to start over from scratch (new token, sender and JEV answers).
+Keep your keys in [Infisical](https://infisical.com) (recommended), or in `apps/worker/.prod.vars` when the repo is not linked to Infisical. Every deploy uploads them as encrypted Worker secrets: settings and the Worker code are uploaded every time, while a D1 database, R2 bucket and email routing that already exist are not recreated.
+
+**Infisical.** Create a project with `dev` and `prod` environments, add the keys below to each (leave out empty ones), log in and link the repo from its root:
+
+```bash
+infisical login
+infisical init --project-id <your-project-id>   # writes .infisical.yaml (gitignored); INFISICAL_PROJECT_ID works too
+bun run deploy:dry-run                          # lists each Worker secret from prod, set or empty, without changing anything
+bun run deploy                                  # uploads the Worker secrets from prod
+```
+
+While the repo is linked, `bun run dev` reads `dev` and `bun run deploy` reads `prod` through `scripts/utils-secrets.ts`, and `.dev.vars` and `.prod.vars` are not used. Change a key in Infisical and deploy again. Get a token for clients with `infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent`.
+
+**`.prod.vars` (fallback).** Without Infisical, the first deploy asks for your settings and saves them in `apps/worker/.prod.vars` (gitignored, mode 600). To change one, edit the file and run `bun run deploy` again. Delete the file to start over from scratch (new token, sender and JEV answers).
 
 | Key | What it is |
 | --- | --- |
@@ -77,7 +92,7 @@ Your settings live in `apps/worker/.prod.vars` (gitignored, mode 600), and every
 | `AGENTS_MAIL_JEV` | `true` to label mail with TypeSafe JEV |
 | `AGENTS_MAIL_JEV_KEY` | Your TypeSafe API key, when JEV is on |
 
-**Tokens.** The first deploy generates `AGENTS_MAIL_TOKEN`; the read-only token stays off until you create one. The commands below run from the repo root and never show the value:
+**Tokens.** Make `AGENTS_MAIL_TOKEN` with `openssl rand -hex 32` (the `.prod.vars` first deploy generates it for you). The read-only token stays off until you create one: the deploy uploads `AGENTS_MAIL_READ_TOKEN` only when it has a value, and removes it from the Worker when it is empty. With Infisical, add it to `prod` and deploy again. With `.prod.vars`, these commands run from the repo root and never show the value:
 
 ```bash
 # Create the read-only token (use AGENTS_MAIL_TOKEN in both places on the sed line to replace a leaked full token)
@@ -90,19 +105,8 @@ export AGENTS_MAIL_TOKEN="$(sed -n 's/^AGENTS_MAIL_READ_TOKEN=//p' apps/worker/.
 ```
 
 - An old token stops working once Cloudflare serves the new version (about a minute in testing). Reconnect clients afterwards: Claude Code saves the header, so run `claude mcp remove agents-mail` and add it again. The `claude mcp add` command connects the current directory only; add `--scope user` for everywhere.
-- The file copy of each token is only in that `.prod.vars` (the Worker and connected clients hold their own). For agents on another machine, move just the token value through a channel meant for secrets (`scp` over SSH, a password manager), never chat, commits or shared folders.
+- Your copy of each token is only in Infisical or `.prod.vars` (the Worker and connected clients hold their own). For agents on another machine, move just the token value through a channel meant for secrets (`scp` over SSH, a password manager), never chat, commits or shared folders.
 - Keep values as unquoted hex so these commands work. The deploy refuses tokens under 32 characters or two identical tokens.
-
-**Infisical (optional).** To keep the keys in [Infisical](https://infisical.com) instead of `.prod.vars`, create a project with `dev` and `prod` environments, add the keys above to each (leave out empty ones), log in and link the repo from its root:
-
-```bash
-infisical login
-infisical init --project-id <your-project-id>   # writes .infisical.yaml (gitignored); INFISICAL_PROJECT_ID works too
-bun run deploy:dry-run                          # lists each Worker secret from prod, set or empty, without changing anything
-bun run deploy                                  # uploads the Worker secrets from prod
-```
-
-While the repo is linked, `bun run dev` reads `dev` and `bun run deploy` reads `prod` through `scripts/utils-secrets.ts`, and `.dev.vars` and `.prod.vars` are not used. Change a key in Infisical and deploy again. To get the token for clients, use `infisical secrets get AGENTS_MAIL_TOKEN --env=prod --plain --silent` in place of the `sed` lines.
 
 Plain settings live under `vars` in `apps/worker/wrangler.jsonc`; edit and deploy again.
 
@@ -120,7 +124,7 @@ Plain settings live under `vars` in `apps/worker/wrangler.jsonc`; edit and deplo
 git pull && bun install && bun run deploy
 ```
 
-The deploy keeps your `.prod.vars` and applies any new database migrations before it uploads the Worker. Check `CHANGELOG.md` for new settings first.
+The deploy reads your keys from Infisical or `.prod.vars` and applies any new database migrations before it uploads the Worker. Check `CHANGELOG.md` for new settings first.
 
 ## 🔌 MCP tools
 
@@ -170,7 +174,7 @@ curl -X POST https://agents-mail-worker.<your-subdomain>.workers.dev/emails \
 
 ## 🛡️ Optional: JEV
 
-Answer `y` to the JEV question during `bun run deploy` (or set `AGENTS_MAIL_JEV=true` and `AGENTS_MAIL_JEV_KEY` in `.prod.vars` and deploy again). Each received email gets:
+Answer `y` to the JEV question during `bun run deploy` (or set `AGENTS_MAIL_JEV=true` and `AGENTS_MAIL_JEV_KEY` in Infisical `prod` or `.prod.vars` and deploy again). Each received email gets:
 
 - **`category`**: `conversation`, `transactional`, `security`, `notification`, `newsletter`, `marketing`, `spam` or `phishing`, plus a `confidence`.
 - **`injection`**: the chance (0 to 1) that it tries to instruct an AI agent. At **0.8 or more** it is hidden from lists, waits and `get` unless you pass `include=suspicious`.
