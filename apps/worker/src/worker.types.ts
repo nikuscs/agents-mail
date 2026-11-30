@@ -170,7 +170,7 @@ export interface WorkerDeps {
 }
 
 export interface WorkerAppEnv {
-  Bindings: Env & { AGENTS_MAIL_READ_TOKEN?: string };
+  Bindings: Env;
   Variables: { scope: WorkerScope };
 }
 
@@ -302,3 +302,9 @@ export const workerCategorizeResult = z.object({
 });
 
 export type WorkerCategorizeResult = z.infer<typeof workerCategorizeResult>;
+
+declare global {
+  interface Env {
+    AGENTS_MAIL_READ_TOKEN?: string;
+  }
+}
